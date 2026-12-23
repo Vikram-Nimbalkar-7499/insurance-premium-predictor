@@ -1,0 +1,322 @@
+python -m venv venv
+.\venv\Scripts\Activate.ps1
+pip install "fastapi[standard]"
+main.py
+step 2 :
+venv\Scripts\activate
+
+uvicorn main:app --reload
+python -m uvicorn app:app --reload   -- if path issues
+streamlit run app.py
+python -m streamlit run app.py  -- -- if path issues
+
+
+3. Create the 4 Docker Files in insurance_project/
+
+
+A. .dockerignore
+
+Prevents Docker from copying your heavy local venv folder:
+text
+**/venv
+**/__pycache__
+**/*.pyc
+.git
+.vscode
+Use code with caution.
+
+B. backend/requirements.txt
+
+Make sure both backend and frontend packages are listed:
+txt
+fastapi==0.128.2
+uvicorn[standard]==0.54.0
+pydantic==2.14.1
+pandas==3.0.6
+numpy==2.5.3
+scikit-learn==1.9.1
+joblib==1.6.0
+scipy==1.18.1
+streamlit
+requests==2.34.2
+Use code with caution.
+
+C. Dockerfile.backend
+
+dockerfile
+FROM python:3.11-slim
+
+WORKDIR /app
+
+COPY backend/requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY models/ ./models/
+COPY backend/ ./backend/
+
+WORKDIR /app/backend
+
+EXPOSE 8000
+
+CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8000"]
+Use code with caution.
+
+D. Dockerfile.frontend
+
+dockerfile
+FROM python:3.11-slim
+
+WORKDIR /app
+
+COPY backend/requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY backend/frontend.py ./backend/frontend.py
+
+WORKDIR /app/backend
+
+EXPOSE 8501
+
+CMD ["streamlit", "run", "frontend.py", "--server.port=8501", "--server.address=0.0.0.0"]
+Use code with caution.
+
+E. docker-compose.yml
+
+yaml
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    container_name: insurance-backend
+    ports:
+      - "8000:8000"
+
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+    container_name: insurance-frontend
+    ports:
+      - "8501:8501"
+    environment:
+      - API_URL=http://backend:8000/predict
+    depends_on:
+      - backend
+Use code with caution.
+
+4. Step-by-Step: Build and Run from VS Code
+
+1. Make sure Docker Desktop is open and running on Windows before building.
+2. Open the root folder (D:\fastapi-backend\insurance_project) in VS Code (File > Open Folder).
+3. Stop any local servers: Make sure no local uvicorn or streamlit processes are occupying ports 8000 or 8501.
+4. Open the VS Code Terminal (Ctrl + ~)—confirm your path ends in insurance_project>—and run:cmd
+docker compose up --build
+Use code with caution.
+5. Test both apps in your browser:
+	• Streamlit UI: Open http://localhost:8501, enter user details, and click Predict Premium Category.
+	• FastAPI Docs: Open http://localhost:8000/docs to verify the backend API.
+
+
+Here is a clear, step-by-step explanation of what each file and command does and why it is needed so your backend and frontend run together smoothly without port or path errors.
+
+A. .dockerignore (Keeps Your Image Small & Fast)
+
+• What it does: Tells Docker which folders and files on your Windows PC to skip when building an image.
+• Why we do this:
+	• **/venv: Your Windows virtual environment contains Windows-specific .exe files that will not work inside a Linux Docker container and add hundreds of megabytes of dead weight.
+	• **/__pycache__ & **/*.pyc: Cached bytecode compiled on Windows can cause version mismatches inside Linux.
+	• .git & .vscode: Editor settings and version history aren't needed to run your app.
+
+B. backend/requirements.txt (The Shopping List of Libraries)
+
+• What it does: Lists the exact Python packages and versions needed by your app.
+• Why we do this: Docker creates a brand-new, empty Linux environment with only base Python installed. Without this file, your code would crash with ModuleNotFoundError for fastapi, scikit-learn, or streamlit. Pinning versions (like scikit-learn==1.9.1) ensures your saved best_model.pkl loads without compatibility warnings.
+
+C. Dockerfile.backend (Blueprint for Your FastAPI Container)
+
+Every line builds one layer of your backend container:
+
+Line	What It Does	Why We Do This
+FROM python:3.11-slim
+	Downloads an official, lightweight Linux image with Python 3.11 pre-installed.	slim removes unnecessary OS tools, cutting image size by ~70% compared to the full Python image.
+WORKDIR /app
+	Creates and moves into /app inside the container.	Keeps all your project files organized in one clean folder instead of scattering them across the root Linux system.
+COPY backend/requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+	Copies only requirements.txt first and installs all libraries.	Layer caching: Docker caches this step. When you edit app.py later, Docker skips reinstalling libraries and rebuilds in 2 seconds instead of 2 minutes. --no-cache-dir saves disk space.
+COPY models/ ./models/
+COPY backend/ ./backend/
+	Copies your .pkl model folder and backend code into /app.	Preserves your exact folder structure (models/ next to backend/) so MODEL_PATH in predict.py finds best_model.pkl.
+WORKDIR /app/backend
+	Switches the active directory to /app/backend.	Ensures Python imports like from schema.user_input import UserInput and from model.predict import ... work without import errors.
+EXPOSE 8000
+	Documents that the container listens on port 8000.	Serves as metadata for developers and cloud platforms (like AWS).
+CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8000"]
+	Starts the FastAPI server when the container launches.	--host 0.0.0.0 is critical—by default Uvicorn binds to 127.0.0.1 (only reachable inside the container). 0.0.0.0 allows outside traffic (your browser and Streamlit) to connect.
+
+
+D. Dockerfile.frontend (Blueprint for Your Streamlit Container)
+
+Follows the same structure as the backend, tailored for Streamlit:
+• COPY backend/frontend.py ./backend/frontend.py: Copies only the UI file needed for the frontend.
+• EXPOSE 8501: Marks Streamlit's default port 8501.
+• CMD ["streamlit", "run", "frontend.py", "--server.port=8501", "--server.address=0.0.0.0"]: Launches Streamlit on port 8501 and binds to 0.0.0.0 so your Windows browser can open http://localhost:8501.
+
+E. docker-compose.yml (The Manager That Connects Both Containers)
+
+Instead of manually running two long docker run commands and linking networks yourself, Docker Compose orchestrates both containers at once:
+
+Setting	What It Does	Why We Do This
+services: backend: & frontend:
+	Defines two isolated containers running side by side.	Prevents the earlier port conflict where FastAPI and Streamlit accidentally fought over port 8501.
+context: . & dockerfile: ...
+	Tells Docker to build from the root folder (insurance_project/) using each specific Dockerfile.	Allows both Dockerfiles to reach backend/ and models/ cleanly.
+ports: - "8000:8000"
+ports: - "8501:8501"
+	Maps Windows_Port : Container_Port.	Connects your Windows browser (localhost:8000 and localhost:8501) directly into each container's port.
+environment: - API_URL=http://backend:8000/predict
+	Injects API_URL into the frontend container.	Inside Docker, localhost inside the frontend container refers to the frontend itself—not the backend. Docker Compose creates a private network where containers reach each other by service name (http://backend:8000).
+depends_on: - backend
+	Starts the backend container before starting frontend.	Ensures the FastAPI server is already spinning up when the Streamlit UI becomes ready.
+
+
+F. Step-by-Step Build & Run Workflow
+
+1. Open Docker Desktop: Docker commands in VS Code are just a remote control—Docker Desktop runs the actual Linux engine in the background on Windows.
+2. Open insurance_project/ in VS Code: Ensures your terminal starts at the root folder where docker-compose.yml lives.
+3. Stop local servers (Ctrl + C): Two programs cannot share the same port on Windows. Stopping local Uvicorn/Streamlit frees up ports 8000 and 8501 for Docker.
+4. docker compose up --build:
+	• --build: Forces Docker to build fresh images from your latest code changes.
+	• up: Creates the private network, starts both containers, and streams live logs from both FastAPI and Streamlit in one terminal.
+5. Browser testing (localhost:8501 & localhost:8000/docs): Confirms end-to-end communication—your browser talks to Streamlit (8501), Streamlit sends JSON to FastAPI (backend:8000), FastAPI runs best_model.pkl, and the prediction displays on screen.
+Would you like to test running docker compose up --build now, or do you want to see how to push these images to Docker Hub so you can deploy them on a cloud server (like AWS EC2)?
+
+
+
+
+Follow these steps to create your Docker images, run both containers, and verify everything in Docker Desktop directly from VS Code.
+
+Step 1: Start Docker Desktop on Windows
+
+1. Press the Windows key, type Docker Desktop, and open it.
+2. Wait until the bottom-left corner of Docker Desktop shows "Engine running" (green icon).
+
+Step 2: Open Your Root Project Folder in VS Code
+
+1. In VS Code, click File > Open Folder...
+2. Select D:\fastapi-backend\insurance_project (the root folder containing models/, backend/, Dockerfile.backend, Dockerfile.frontend, and docker-compose.yml).
+3. Make sure you have saved all files (File > Save All or Ctrl + K then S).
+
+Step 3: Free Up Ports 8000 and 8501
+
+1. Open the VS Code terminal (Ctrl + ~).
+2. If you still have any local uvicorn or streamlit servers running in any terminal tab, click inside them and press Ctrl + C to stop them.
+3. Confirm your terminal prompt shows the root folder:cmd
+D:\fastapi-backend\insurance_project>
+Use code with caution.
+
+Step 4: Build the Images and Start Containers
+
+Run this single command in your VS Code terminal:
+cmd
+docker compose up --build
+Use code with caution.
+• What happens now:
+	1. Docker downloads python:3.11-slim (first time only).
+	2. It builds two images: insurance_project-backend and insurance_project-frontend.
+	3. It starts both containers (insurance-backend and insurance-frontend) and shows live logs in your terminal.
+• Wait until you see both ready messages in the terminal:
+	• insurance-backend  | INFO: Uvicorn running on http://0.0.0
+	• insurance-frontend | You can now view your Streamlit app in your browser.
+
+Step 5: Verify in Docker Desktop
+
+1. Switch to the Docker Desktop window.
+2. Click Images on the left sidebar — you will see both newly built images (insurance_project-backend and insurance_project-frontend).
+3. Click Containers on the left sidebar — you will see a group named insurance_project with two green Running containers:
+	• insurance-backend (Port 8000:8000)
+	• insurance-frontend (Port 8501:8501)
+
+Step 6: Test End-to-End in Your Browser
+
+1. Test Backend API: Open http://localhost:8000/health in your browser. You should see:json
+{"status":"OK","version":"1.0.0","model_loaded":true}
+Use code with caution.
+2. Test Streamlit UI: Open http://localhost:8501 in your browser.
+3. Fill in the details (Age, Weight, Height, Income, Smoker, City, Occupation) and click Predict Premium Category.
+4. Your predicted category, confidence score, and class probabilities should appear on screen.
+
+Useful Commands for Later
+
+• Stop containers: Press Ctrl + C in the VS Code terminal, or run:cmd
+docker compose down
+Use code with caution.
+• Run in the background (without keeping the terminal busy):cmd
+docker compose up -d
+Use code with caution.
+• Rebuild after editing Python code:cmd
+docker compose up --build
+Use code with caution.
+Did docker compose up --build succeed, or did you run into any build errors (such as a file path or package version error) in the terminal? Share the error line if anything fails.
+
+
+
+
+
+
+To push both your FastAPI backend and Streamlit frontend images to your Docker Hub account (vikicoder123), build them with your Docker Hub username in the image tag and run docker push.
+
+Step 1: Log In to Docker Hub from VS Code
+
+Open your VS Code terminal inside D:\fastapi-backend\insurance_project> and run:
+cmd
+docker login
+Use code with caution.
+Enter your Docker Hub username (vikicoder123) and your password (or Docker Hub Personal Access Token).
+
+Step 2: Build and Tag Both Images
+
+Docker Hub requires images to follow the format <username>/<repository-name>:<tag>. Run these two commands from your root folder (D:\fastapi-backend\insurance_project>):
+1. Build the Backend image:cmd
+docker build -f Dockerfile.backend -t vikicoder123/insurance-backend:latest .
+Use code with caution.
+2. Build the Frontend image:cmd
+docker build -f Dockerfile.frontend -t vikicoder123/insurance-frontend:latest .
+Use code with caution.
+(Do not forget the . at the end of both commands—it tells Docker to use the current root folder as the build context.)
+
+Step 3: Push Both Images to Docker Hub
+
+Upload both tagged images to your repositories:
+1. Push Backend:cmd
+docker push vikicoder123/insurance-backend:latest
+Use code with caution.
+2. Push Frontend:cmd
+docker push vikicoder123/insurance-frontend:latest
+Use code with caution.
+Once finished, refresh your Docker Hub repositories page—you will see both vikicoder123/insurance-backend and vikicoder123/insurance-frontend listed there.
+
+Step 4: How to Run These Images Anywhere Later (e.g., AWS EC2 or Another PC)
+
+Because your images are now hosted on Docker Hub, anyone (or any cloud server) can run your complete app without needing your source code—just a single docker-compose.yml pointing to image: instead of build::
+yaml
+services:
+  backend:
+    image: vikicoder123/insurance-backend:latest
+    container_name: insurance-backend
+    ports:
+      - "8000:8000"
+
+  frontend:
+    image: vikicoder123/insurance-frontend:latest
+    container_name: insurance-frontend
+    ports:
+      - "8501:8501"
+    environment:
+      - API_URL=http://backend:8000/predict
+    depends_on:
+      - backend
+Use code with caution.
+Running docker compose up -d with this file will automatically pull your images from Docker Hub and launch both services.
+Did docker login and docker push upload both images to vikicoder123, or would you like to deploy them onto an AWS EC2 server next?
