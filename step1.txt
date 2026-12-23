@@ -320,3 +320,12 @@ services:
 Use code with caution.
 Running docker compose up -d with this file will automatically pull your images from Docker Hub and launch both services.
 Did docker login and docker push upload both images to vikicoder123, or would you like to deploy them onto an AWS EC2 server next?
+
+
+For Git hub 
+git init
+git add .
+git commit -m "Initial commit: FastAPI ML backend, Streamlit UI, and Docker setup"
+git branch -M main
+git remote add origin https://github.com<your-github-username>/insurance-premium-predictor.git
+git push -u origin main
